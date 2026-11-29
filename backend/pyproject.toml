@@ -19,10 +19,10 @@ dependencies = [
   "psycopg[binary]>=3.2.0",
   "pgvector>=0.3.6",
   "temporalio>=1.9.0",
-  "opentelemetry-sdk==1.45.0",
-  "opentelemetry-exporter-otlp-proto-http==1.45.0",
-  "opentelemetry-instrumentation-fastapi==0.66b0",
-  "opentelemetry-instrumentation-httpx==0.66b0"
+  "opentelemetry-sdk==1.45.2",
+  "opentelemetry-exporter-otlp-proto-http==1.45.2",
+  "opentelemetry-instrumentation-fastapi==0.66b2",
+  "opentelemetry-instrumentation-httpx==0.66b2"
 ]
 
 [project.optional-dependencies]
