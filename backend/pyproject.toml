@@ -1,6 +1,6 @@
 [project]
 name = "the-creation-os"
-version = "0.1.0"
+version = "0.3.0"
 description = "THE CREATION OS v0.3 Living Core backend"
 requires-python = ">=3.12,<3.15"
 dependencies = [
