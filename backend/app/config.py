@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     deus_diagnostics_projection_max_lag: int = Field(100, ge=0, env="DEUS_DIAGNOSTICS_PROJECTION_MAX_LAG")
     trinity_enabled: bool = Field(True, env="TRINITY_ENABLED")
     trinity_min_confidence: float = Field(0.7, ge=0.0, le=1.0, env="TRINITY_MIN_CONFIDENCE")
+    # One extra model call per Task checks its answer against the step's completion criteria.
+    agent_verify_completion: bool = Field(True, env="AGENT_VERIFY_COMPLETION")
     # A FreeLLMAPI answer routinely takes longer than 5s; a shorter budget made the reserve useless.
     deus_chat_provider_timeout_seconds: float = Field(
         12.0,

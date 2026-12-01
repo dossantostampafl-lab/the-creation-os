@@ -47,6 +47,8 @@ class FakeInferenceProvider:
         return ProviderHealth(provider=self.name, available=True)
 
     async def generate(self, request) -> InferenceResponse:
+        if any(str(m.get("content", "")).startswith("Capability result") for m in request.messages):
+            return InferenceResponse(provider=self.name, model="e2e-model", content="action confirmed")
         return InferenceResponse(
             provider=self.name,
             model="e2e-model",

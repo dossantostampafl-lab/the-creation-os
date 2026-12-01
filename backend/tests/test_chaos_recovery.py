@@ -146,7 +146,8 @@ async def test_transient_provider_failure_retries_and_manifestation_recovers(cha
         executions = list((await session.scalars(
             select(AgentExecution).where(AgentExecution.task_id == task.id).order_by(AgentExecution.attempt)
         )).all())
-        assert provider.calls == 2
+        # Two attempts at the task, then one check of the answer against its completion criteria.
+        assert provider.calls == 3
         assert task.attempt_count == 2
         assert mission is not None and mission.status == MissionStatus.MANIFESTED.value
         assert [execution.status for execution in executions] == ["FAILED", "SUCCEEDED"]
