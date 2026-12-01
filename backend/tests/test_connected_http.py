@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
-from jose import jwt
+import jwt
 from test_deus_http_flow import _router
 from test_knowledge import knowledge_db  # noqa: F401
 

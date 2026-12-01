@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
-from jose import jwt
+import jwt
 from pydantic import SecretStr
 
 from app.config import settings
