@@ -7,8 +7,6 @@ import pytest
 from app.capabilities.contracts import CapabilityContext, CapabilityIntent, MissionAuthorization
 from app.capabilities.web_providers import (
     CallableWebProvider,
-    Crawl4AIProvider,
-    CrawleeProvider,
     ProviderLimits,
     ProviderUnavailable,
     WebProviderMetadata,
@@ -28,14 +26,6 @@ def _context() -> CapabilityContext:
 
 def _intent(action: str) -> CapabilityIntent:
     return CapabilityIntent(capability="web", action=action, resource="https://example.com")
-
-
-@pytest.mark.asyncio
-async def test_crawlee_and_crawl4ai_contracts_are_optional_and_fail_closed_without_runner() -> None:
-    with pytest.raises(ProviderUnavailable):
-        await CrawleeProvider().execute(_intent("crawl"), _context())
-    with pytest.raises(ProviderUnavailable):
-        await Crawl4AIProvider().execute(_intent("extract"), _context())
 
 
 @pytest.mark.asyncio

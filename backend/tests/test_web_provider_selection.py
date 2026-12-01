@@ -8,10 +8,9 @@ from app.capabilities.contracts import CapabilityContext, CapabilityIntent, Miss
 from app.capabilities.web import WebCapabilityAdapter
 from app.capabilities.web_providers import (
     CallableWebProvider,
-    NoWebProvider,
     ProviderUnavailable,
     WebProviderMetadata,
-    select_web_provider,
+    web_provider_candidates,
 )
 
 
@@ -115,10 +114,9 @@ def test_select_provider_respects_action_health_and_certification_for_material_u
         ),
     )
 
-    assert select_web_provider("crawl", [unavailable, healthy]).name == "healthy"
-    assert select_web_provider("crawl", [shadow_only]).name == "shadow"
-    with pytest.raises(NoWebProvider):
-        select_web_provider("crawl", [shadow_only], material=True)
+    assert web_provider_candidates("crawl", [unavailable, healthy])[0].name == "healthy"
+    assert web_provider_candidates("crawl", [shadow_only])[0].name == "shadow"
+    assert web_provider_candidates("crawl", [shadow_only], material=True) == []
 
 
 @pytest.mark.asyncio

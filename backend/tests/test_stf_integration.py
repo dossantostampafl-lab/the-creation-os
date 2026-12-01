@@ -2,9 +2,9 @@ import inspect
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-import jwt
 from sqlalchemy import text
 
 from app.api.security_task_force import get_adapter

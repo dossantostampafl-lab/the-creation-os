@@ -62,7 +62,3 @@ def build_voice_inference_runtime() -> VoiceInferenceRuntime:
         primary_models=_conversation_models() if primary_name == "freellmapi" else (),
     )
 
-
-def build_primary_provider() -> StreamingProvider:
-    """Compatibility shim for callers/tests that only need the configured primary."""
-    return build_voice_inference_runtime().primary

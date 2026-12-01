@@ -174,18 +174,6 @@ class VoiceSession:
         self.state = SessionState.LISTENING
         return True
 
-    def begin_recovery(self) -> None:
-        if self.state is not SessionState.CLOSED:
-            self.state = SessionState.RECOVERING
-
-    def recovered(self) -> None:
-        if self.state is SessionState.RECOVERING:
-            self.state = (
-                SessionState.LISTENING
-                if self._awake
-                else SessionState.ARMED
-            )
-
     def close(self) -> None:
         self.state = SessionState.CLOSED
 

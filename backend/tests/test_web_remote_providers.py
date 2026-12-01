@@ -5,12 +5,10 @@ import pytest
 
 from app.capabilities.contracts import CapabilityContext, CapabilityIntent, MissionAuthorization
 from app.capabilities.web_providers import (
-    MCPWebProvider,
-    NoWebProvider,
     ProviderUnavailable,
     RemoteContractWebProvider,
     WebProviderMetadata,
-    select_web_provider,
+    web_provider_candidates,
 )
 
 
@@ -84,9 +82,8 @@ def test_uncertified_or_incomplete_provider_cannot_be_selected_for_material_use(
         actions=("search",),
         metadata=_metadata("search", review="pending", shadow=True, production=True),
     )
-    assert select_web_provider("search", [pending]).name == "pending"
-    with pytest.raises(NoWebProvider):
-        select_web_provider("search", [pending], material=True)
+    assert web_provider_candidates("search", [pending])[0].name == "pending"
+    assert web_provider_candidates("search", [pending], material=True) == []
 
     incomplete = RemoteContractWebProvider(
         name="incomplete",
@@ -101,47 +98,4 @@ def test_uncertified_or_incomplete_provider_cannot_be_selected_for_material_use(
             production_enabled=True,
         ),
     )
-    with pytest.raises(NoWebProvider):
-        select_web_provider("search", [incomplete])
-
-
-@pytest.mark.asyncio
-async def test_mcp_provider_requires_configured_transport_and_preserves_contract() -> None:
-    metadata = WebProviderMetadata(
-        origin="mcp:playwright",
-        license="provider-terms",
-        security_review="approved",
-        supported_actions=frozenset({"crawl"}),
-        shadow_enabled=True,
-        production_enabled=False,
-    )
-    missing = MCPWebProvider(
-        name="playwright-mcp",
-        tool_name="observe",
-        actions=("crawl",),
-        caller=None,
-        metadata=metadata,
-    )
-    with pytest.raises(ProviderUnavailable, match="not configured"):
-        await missing.execute(CapabilityIntent(capability="web", action="crawl", resource="https://example.com"), _context())
-
-    calls: list[tuple[str, dict]] = []
-
-    async def caller(tool_name: str, payload: dict) -> dict:
-        calls.append((tool_name, payload))
-        return {"url": payload["resource"], "content": "observed"}
-
-    configured = MCPWebProvider(
-        name="playwright-mcp",
-        tool_name="observe",
-        actions=("crawl",),
-        caller=caller,
-        metadata=metadata,
-    )
-    result = await configured.execute(
-        CapabilityIntent(capability="web", action="crawl", resource="https://example.com"),
-        _context(),
-    )
-    assert result["content"] == "observed"
-    assert calls[0][0] == "observe"
-    assert calls[0][1]["mission_id"] == "mission-remote-provider"
+    assert web_provider_candidates("search", [incomplete]) == []
