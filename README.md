@@ -147,6 +147,10 @@ permitidas, ao escopo de ações e recursos, e à expiração da autorização.
    desliga a checagem.
 4. **Sem repetir efeitos.** Depois que uma capability rodou, qualquer falha seguinte encerra a Task em vez
    de tentá-la de novo, para não executar a capability uma segunda vez.
+5. **Aprendendo.** Uma falha causada pelo próprio trabalho (critério não atendido, capability recusada ou
+   com falha, limite de passos) vira uma lição na memória do Universo (`agent_lessons_v1`, as 20 últimas)
+   e fica no Chronicle (`agent_lesson_recorded`). As próximas Tasks do Universo recebem as 5 mais recentes
+   no prompt. Queda de provider não vira lição.
 
 ### Bridge seguro com o PROTO
 

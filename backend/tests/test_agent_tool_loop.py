@@ -16,7 +16,8 @@ from app.inference.registry import ProviderRegistry
 from app.inference.router import ModelRouter
 from app.kernel.agent_runtime import MAX_CAPABILITY_STEPS, VERIFIER_PROMPT, AgentRuntime
 from app.kernel.completion_engine import MissionCompletionEngine
-from app.models.entities import Mission, Task
+from app.kernel.lessons import LESSONS_KEY
+from app.models.entities import Chronicle, Mission, Task, UniverseMemory
 from app.repositories.domain import DomainRepository
 from app.services.domain import LivingCoreService
 
@@ -235,3 +236,55 @@ async def test_verification_can_be_switched_off(database, creator, monkeypatch):
 
     assert len(provider.requests) == 1
     assert "verification" not in (await first_task(database, mission_id)).output_json
+
+
+async def lessons_in(database, mission_id: str) -> list[dict[str, Any]]:  # noqa: F811
+    async with database() as session:
+        task = (await session.scalars(select(Task).where(Task.mission_id == mission_id))).first()
+        entry = await session.scalar(select(UniverseMemory).where(
+            UniverseMemory.universe_id == task.universe_id, UniverseMemory.key == LESSONS_KEY
+        ))
+    return list(entry.value_json["lessons"]) if entry is not None else []
+
+
+@pytest.mark.asyncio
+async def test_a_missed_criterion_becomes_a_lesson_for_the_next_task(database, creator):  # noqa: F811
+    mission_id = await executing_mission(database, creator)
+    verdicts = iter([
+        '{"satisfied": false, "reason": "tests were not listed"}',
+        '{"satisfied": true, "reason": "ok"}',
+        '{"satisfied": true, "reason": "ok"}',
+    ])
+
+    def reply(request: InferenceRequest) -> InferenceResponse:
+        return answer(next(verdicts)) if is_verification(request) else answer("work done")
+
+    provider = ScriptedProvider(reply)
+    runtime = runtime_for(database, provider)
+    for _ in range(3):
+        assert await runtime.run_next(mission_id) is True
+
+    lessons = await lessons_in(database, mission_id)
+    assert [(lesson["task"], lesson["code"], lesson["detail"]) for lesson in lessons] == [
+        ("Create contracts", "COMPLETION_CRITERIA_NOT_MET", "tests were not listed"),
+    ]
+    # The dependent task, run later in the same Universe, is told what went wrong before.
+    runtime_prompt = provider.task_requests()[-1].messages[1]["content"]
+    assert "Lessons from earlier tasks in this Universe" in runtime_prompt
+    assert "Create contracts: COMPLETION_CRITERIA_NOT_MET — tests were not listed" in runtime_prompt
+    async with database() as session:
+        events = (await session.scalars(
+            select(Chronicle.event_type).where(Chronicle.event_type == "agent_lesson_recorded")
+        )).all()
+        assert len(events) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_provider_outage_teaches_nothing(database, creator):  # noqa: F811
+    mission_id = await executing_mission(database, creator)
+    provider = ScriptedProvider(lambda request: RuntimeError("provider fault"))
+
+    assert await runtime_for(database, provider).run_next(mission_id) is True
+
+    assert (await first_task(database, mission_id)).error_json["code"] == "INFERENCE_ERROR"
+    assert await lessons_in(database, mission_id) == []
