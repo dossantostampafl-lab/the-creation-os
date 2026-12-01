@@ -8,8 +8,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from httpx import ASGITransport, AsyncClient
 import jwt
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api import deus as deus_api

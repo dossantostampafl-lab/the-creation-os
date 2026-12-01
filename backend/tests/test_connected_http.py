@@ -5,8 +5,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
-import pytest
 import jwt
+import pytest
 from test_deus_http_flow import _router
 from test_knowledge import knowledge_db  # noqa: F401
 

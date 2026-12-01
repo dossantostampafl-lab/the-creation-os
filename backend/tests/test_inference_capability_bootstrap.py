@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic.v1 import SecretStr
+from pydantic import SecretStr
 
 from app.config import settings
 from app.inference.bootstrap import build_model_router

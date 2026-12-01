@@ -4,10 +4,10 @@ import time
 from pathlib import Path
 
 import httpx
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-import jwt
 
 from app.inference import chatgpt_connect
 from app.inference.chatgpt_connect import (

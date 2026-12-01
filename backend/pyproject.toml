@@ -13,6 +13,7 @@ dependencies = [
   "bcrypt>=4.0.0",
   "python-dotenv>=1.0.0",
   "pydantic>=2.6.0",
+  "pydantic-settings>=2.4.0",
   "redis>=5.4.0",
   "httpx>=0.26.0",
   "loguru>=0.7.0",
@@ -37,7 +38,6 @@ dev = [
 ]
 
 [project.scripts]
-create-db = "app.db.initial:create_database"
 restore-creator = "app.admin.creator:main"
 rotate-creator-password = "app.admin.creator:rotate"
 connect-chatgpt = "app.inference.chatgpt_connect:main"
