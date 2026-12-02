@@ -15,13 +15,15 @@ from app.capabilities.runtime import CapabilityRuntime
 from app.capabilities.web import WebCapabilityAdapter
 from app.capabilities.web_providers import RemoteContractWebProvider, WebProvider, WebProviderMetadata
 from app.capabilities.workspace import WorkspaceCapabilityAdapter
+from app.cognition.trinity import TrinityEngine
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.diagnostics.heartbeat import supervised
-from app.inference.bootstrap import build_model_router
+from app.inference.bootstrap import build_model_router, resolve_configured_model
 from app.kernel.agent_runtime import AgentRuntime
 from app.kernel.completion_engine import MissionCompletionEngine
 from app.kernel.reconciler import ExecutionReconciler
+from app.kernel.recovery import MissionRecovery
 from app.kernel.supervisor import MissionRuntimeSupervisor
 from app.models.entities import Mission
 from app.projections.refresher import ProjectionRefresher
@@ -156,6 +158,12 @@ async def run_worker() -> None:
     supervisor = MissionRuntimeSupervisor(AsyncSessionLocal)
     reconciler = ExecutionReconciler(AsyncSessionLocal)
     projection_refresher = ProjectionRefresher(AsyncSessionLocal)
+    recovery = MissionRecovery(AsyncSessionLocal, TrinityEngine(
+        router,
+        provider=settings.llm_provider,
+        model=resolve_configured_model(router),
+        min_confidence=settings.trinity_min_confidence,
+    )) if settings.trinity_enabled and settings.mission_recovery_enabled else None
 
     startup_correlation_id = str(uuid.uuid4())
     reconciled = await reconciler.reconcile(startup_correlation_id)
@@ -187,6 +195,9 @@ async def run_worker() -> None:
             if not ran_task:
                 target = await completion_engine.evaluate(mission_id, correlation_id)
                 did_work = target is not None or did_work
+
+        if recovery is not None:
+            did_work = await recovery.recover_next() or did_work
 
         projected = await projection_refresher.refresh_if_needed()
         did_work = projected or did_work
