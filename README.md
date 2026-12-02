@@ -135,6 +135,23 @@ Nenhuma das duas tem efeito externo (`external_effect`), portanto nenhuma precis
 `external_effects_allowed` na autorização — mas ambas continuam sujeitas à lista de capabilities
 permitidas, ao escopo de ações e recursos, e à expiração da autorização.
 
+### Como um Agent executa uma Task
+
+1. **Em passos.** Cada resultado de capability volta ao modelo, que pode pedir a próxima ou responder.
+   São no máximo 5 capabilities por Task; passado isso a Task falha (`AGENT_STEP_LIMIT`).
+2. **Com o trabalho anterior.** Uma Task que depende de outras recebe as respostas delas no prompt.
+3. **Conferida.** Antes de contar como concluída, a resposta é checada contra os `completion_criteria`
+   do passo por uma chamada extra ao modelo. Se não atende, a Task volta para nova tentativa com o motivo
+   (`COMPLETION_CRITERIA_NOT_MET`); a tentativa seguinte recebe esse motivo no prompt. Um veredito que não
+   pode ser lido não bloqueia: a saída registra `verification: unverified`. `AGENT_VERIFY_COMPLETION=false`
+   desliga a checagem.
+4. **Sem repetir efeitos.** Depois que uma capability rodou, qualquer falha seguinte encerra a Task em vez
+   de tentá-la de novo, para não executar a capability uma segunda vez.
+5. **Aprendendo.** Uma falha causada pelo próprio trabalho (critério não atendido, capability recusada ou
+   com falha, limite de passos) vira uma lição na memória do Universo (`agent_lessons_v1`, as 20 últimas)
+   e fica no Chronicle (`agent_lesson_recorded`). As próximas Tasks do Universo recebem as 5 mais recentes
+   no prompt. Queda de provider não vira lição.
+
 ### Bridge seguro com o PROTO
 
 O worker pode registrar a capability `proto` para enviar Missions apenas ao bridge autenticado `/creation/missions` do PROTO. A integração é habilitada somente quando `PROTO_BASE_URL` e `PROTO_CREATION_SHARED_SECRET` estão configurados; `PROTO_TIMEOUT_SECONDS` controla o timeout de transporte.

@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     deus_diagnostics_projection_max_lag: int = Field(100, ge=0)
     trinity_enabled: bool = True
     trinity_min_confidence: float = Field(0.7, ge=0.0, le=1.0)
+    # One extra model call per Task checks its answer against the step's completion criteria.
+    agent_verify_completion: bool = True
     # A FreeLLMAPI answer routinely takes longer than 5s; a shorter budget made the reserve useless.
     deus_chat_provider_timeout_seconds: float = Field(12.0, gt=0.0, le=20.0)
     # A ChatGPT-plan turn only counts once response.completed arrives (about 3s when healthy).
