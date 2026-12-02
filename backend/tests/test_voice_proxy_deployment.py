@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.asyncio
 async def test_frontend_proxy_preserves_voice_websocket_upgrade(tmp_path):
-    if shutil.which("docker") is None:
-        pytest.skip("requires Docker to exercise production nginx")
+    if shutil.which("docker") is None or subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        pytest.skip("requires a running Docker daemon to exercise production nginx")
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]

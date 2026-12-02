@@ -16,10 +16,18 @@ from app.inference.contracts import (
     InferenceUpstreamResponseError,
     ProviderHealth,
 )
-from app.inference.provider_common import chat_delta_content, probe_health
+from app.inference.provider_common import (
+    CAPABILITY_INTENT_DESCRIPTION,
+    CAPABILITY_INTENT_TOOL,
+    capability_intent_parameters,
+    chat_delta_content,
+    probe_health,
+)
 
 
 class OpenAICompatibleProvider:
+    """Any gateway that speaks OpenAI's /chat/completions (FreeLLMAPI, Ollama, vLLM, ...)."""
+
     def __init__(
         self,
         *,
@@ -35,29 +43,27 @@ class OpenAICompatibleProvider:
         if not normalized_name:
             raise ValueError("OpenAI-compatible provider name is required")
         if not normalized_model:
-            raise ValueError("OpenAI-compatible model is required")
+            raise ValueError(f"{normalized_name} model is required")
         if timeout_seconds <= 0:
-            raise ValueError("OpenAI-compatible timeout must be greater than zero")
+            raise ValueError(f"{normalized_name} timeout must be greater than zero")
 
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("OpenAI-compatible base URL must use http or https")
+            raise ValueError(f"{normalized_name} base URL must use http or https")
 
         self.name = normalized_name
         self._base_url = base_url.rstrip("/")
         self._default_model = normalized_model
+        # Without a key no Authorization header is sent at all, rather than an empty bearer token.
         self._api_key = api_key.strip() if api_key and api_key.strip() else None
         self._timeout_seconds = timeout_seconds
         self._transport = transport
 
     def _client(self) -> httpx.AsyncClient:
-        headers: dict[str, str] = {}
-        if self._api_key is not None:
-            headers["Authorization"] = f"Bearer {self._api_key}"
         return httpx.AsyncClient(
             timeout=self._timeout_seconds,
             transport=self._transport,
-            headers=headers,
+            headers={"Authorization": f"Bearer {self._api_key}"} if self._api_key else {},
         )
 
     def _request_payload(self, request: InferenceRequest, *, stream: bool = False) -> dict[str, Any]:
@@ -67,92 +73,149 @@ class OpenAICompatibleProvider:
         }
         if request.requirements.max_output_tokens is not None:
             payload["max_tokens"] = request.requirements.max_output_tokens
+        if request.metadata.get("enable_capability_intents"):
+            payload["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": CAPABILITY_INTENT_TOOL,
+                        "description": CAPABILITY_INTENT_DESCRIPTION,
+                        "parameters": capability_intent_parameters(),
+                    },
+                }
+            ]
         if stream:
             payload["stream"] = True
         return payload
 
+    def _capability_intent(self, message: dict[str, Any]) -> dict[str, Any] | None:
+        """The capability the gateway is being asked for, if the model asked for one."""
+        calls = message.get("tool_calls")
+        if not isinstance(calls, list):
+            return None
+        found: dict[str, Any] | None = None
+        for call in calls:
+            if not isinstance(call, dict):
+                continue
+            function = call.get("function")
+            if not isinstance(function, dict) or function.get("name") != CAPABILITY_INTENT_TOOL:
+                continue
+            arguments = function.get("arguments")
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(arguments, dict):
+                if found is not None:
+                    # Only one request is carried onward; two would lose one silently.
+                    raise InferenceUpstreamResponseError(
+                        self.name, f"{self.name} asked for more than one capability at once"
+                    )
+                found = arguments
+        return found
+
     def _raise_for_status(self, status_code: int) -> None:
         if status_code in {401, 403}:
-            raise InferenceAuthenticationError(self.name, "OpenAI-compatible provider authentication failed")
+            raise InferenceAuthenticationError(self.name, f"{self.name} authentication failed")
         if status_code == 429:
-            raise InferenceRateLimitError(self.name, "OpenAI-compatible provider rate limited")
+            raise InferenceRateLimitError(self.name, f"{self.name} rate limit reached")
         if status_code >= 400:
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider returned an upstream error")
+            raise InferenceUpstreamResponseError(
+                self.name, f"{self.name} upstream request failed with status {status_code}"
+            )
 
     def _parse_response(self, response: httpx.Response, fallback_model: str) -> InferenceResponse:
+        invalid = InferenceUpstreamResponseError(self.name, f"{self.name} returned an invalid response")
         try:
-            data = response.json()
+            payload = response.json()
         except ValueError as exc:
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider returned malformed JSON") from exc
+            raise InferenceUpstreamResponseError(self.name, f"{self.name} returned invalid JSON") from exc
 
-        if not isinstance(data, dict):
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider returned an invalid response")
-        choices = data.get("choices")
+        if not isinstance(payload, dict):
+            raise invalid
+        choices = payload.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider returned an invalid response")
-        first = choices[0]
-        message = first.get("message")
-        if not isinstance(message, dict) or not isinstance(message.get("content"), str):
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider returned an invalid response")
+            raise invalid
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise invalid
+        metadata: dict[str, Any] = {}
+        intent = self._capability_intent(message)
+        if intent is not None:
+            metadata["capability_intent"] = intent
+        content = message.get("content")
+        if not isinstance(content, str):
+            # A turn that only asks for a capability carries no content, and that is complete.
+            if intent is None:
+                raise invalid
+            content = ""
 
-        model = data.get("model")
-        if not isinstance(model, str) or not model:
-            model = fallback_model
-        finish_reason = first.get("finish_reason")
-        if finish_reason is not None and not isinstance(finish_reason, str):
-            finish_reason = None
+        upstream_model = payload.get("model")
+        model = upstream_model if isinstance(upstream_model, str) and upstream_model else fallback_model
+        finish_reason_value = choices[0].get("finish_reason")
+        finish_reason = finish_reason_value if isinstance(finish_reason_value, str) else None
 
+        usage_payload = payload.get("usage")
         usage: dict[str, int] = {}
-        raw_usage = data.get("usage")
-        if isinstance(raw_usage, dict):
-            usage = {str(key): value for key, value in raw_usage.items() if isinstance(value, int)}
+        if isinstance(usage_payload, dict):
+            usage = {
+                str(key): value
+                for key, value in usage_payload.items()
+                if isinstance(value, int) and not isinstance(value, bool)
+            }
 
         return InferenceResponse(
             provider=self.name,
             model=model,
-            content=message["content"],
+            content=content,
             finish_reason=finish_reason,
             usage=usage,
+            metadata=metadata,
         )
 
     async def generate(self, request: InferenceRequest) -> InferenceResponse:
         payload = self._request_payload(request)
-        fallback_model = str(payload["model"])
         try:
             async with self._client() as client:
                 response = await client.post(f"{self._base_url}/chat/completions", json=payload)
         except httpx.TimeoutException as exc:
-            raise InferenceTimeoutError(self.name, "OpenAI-compatible provider request timed out") from exc
+            raise InferenceTimeoutError(self.name, f"{self.name} request timed out") from exc
         except httpx.HTTPError as exc:
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider request failed") from exc
+            raise InferenceUpstreamResponseError(self.name, f"{self.name} network request failed") from exc
 
         self._raise_for_status(response.status_code)
-        return self._parse_response(response, fallback_model)
+        return self._parse_response(response, str(payload["model"]))
 
     async def stream(self, request: InferenceRequest) -> AsyncIterator[str]:
-        payload = self._request_payload(request, stream=True)
         try:
             async with self._client() as client:
-                async with client.stream("POST", f"{self._base_url}/chat/completions", json=payload) as response:
+                async with client.stream(
+                    "POST", f"{self._base_url}/chat/completions", json=self._request_payload(request, stream=True)
+                ) as response:
                     self._raise_for_status(response.status_code)
                     async for line in response.aiter_lines():
-                        if not line.startswith("data:"):
+                        stripped = line.strip()
+                        if not stripped.startswith("data:"):
                             continue
-                        data = line[5:].strip()
-                        if not data:
+                        event = stripped[5:].strip()
+                        if not event:
                             continue
-                        if data == "[DONE]":
-                            return
+                        if event == "[DONE]":
+                            break
                         try:
-                            content = chat_delta_content(json.loads(data))
-                        except json.JSONDecodeError:
-                            continue
+                            data = json.loads(event)
+                        except json.JSONDecodeError as exc:
+                            raise InferenceUpstreamResponseError(
+                                self.name, f"{self.name} returned invalid streaming data"
+                            ) from exc
+                        content = chat_delta_content(data)
                         if content:
                             yield content
         except httpx.TimeoutException as exc:
-            raise InferenceTimeoutError(self.name, "OpenAI-compatible provider stream timed out") from exc
+            raise InferenceTimeoutError(self.name, f"{self.name} request timed out") from exc
         except httpx.HTTPError as exc:
-            raise InferenceUpstreamResponseError(self.name, "OpenAI-compatible provider stream failed") from exc
+            raise InferenceUpstreamResponseError(self.name, f"{self.name} network request failed") from exc
 
     async def health(self) -> ProviderHealth:
         return await probe_health(self._client(), self.name, f"{self._base_url}/models")

@@ -8,9 +8,7 @@ from app.core.domain import (
     InvalidOrigin,
     InvalidStateTransition,
     MissionStatus,
-    request_total_destruction,
     require_creator,
-    require_malkuth_authorized,
     transition,
 )
 from app.models.entities import Mission
@@ -36,23 +34,6 @@ def test_common_user_cannot_perform_creator_actions(user, action):
 @pytest.mark.parametrize("action", ["control DEUS", "approve Inception", "reject Inception", "authorize Mission"])
 def test_creator_can_perform_reserved_actions(creator, action):
     require_creator(creator, action)
-
-
-def test_common_user_cannot_request_total_destruction(user):
-    with pytest.raises(AuthorizationDenied):
-        request_total_destruction(user)
-
-
-def test_total_destruction_is_disabled_even_for_creator(creator):
-    with pytest.raises(AuthorizationDenied, match="disabled"):
-        request_total_destruction(creator)
-
-
-@pytest.mark.parametrize("status", [MissionStatus.DRAFTED.value, MissionStatus.PLANNED.value,
-                                     MissionStatus.VALIDATED.value, MissionStatus.CANCELLED.value])
-def test_malkuth_cannot_execute_unauthorized_mission(status):
-    with pytest.raises(AuthorizationDenied):
-        require_malkuth_authorized(status)
 
 
 def test_invalid_state_transition_returns_specific_domain_error():

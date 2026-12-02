@@ -570,11 +570,11 @@ def test_audio_payload_decoder_rejects_malformed_and_oversized_frames():
     )
     assert decode_audio_payload(valid) == b"\x01\x02"
 
-    malformed = valid.copy(update={"audio_base64": "***"})
+    malformed = valid.model_copy(update={"audio_base64": "***"})
     with pytest.raises(ValueError, match="base64"):
         decode_audio_payload(malformed)
 
-    oversized = valid.copy(
+    oversized = valid.model_copy(
         update={"audio_base64": __import__("base64").b64encode(b"x" * 70000).decode("ascii")}
     )
     with pytest.raises(ValueError, match="too large"):

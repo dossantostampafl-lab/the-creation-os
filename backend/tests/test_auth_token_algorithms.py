@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
+import jwt
 import pytest
 from fastapi import HTTPException
-from jose import jwt
 from pydantic import SecretStr
 
 from app.config import settings
