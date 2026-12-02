@@ -103,6 +103,8 @@ class Settings(BaseSettings):
     trinity_min_confidence: float = Field(0.7, ge=0.0, le=1.0)
     # One extra model call per Task checks its answer against the step's completion criteria.
     agent_verify_completion: bool = True
+    # A failed Mission gets one recovery plan from ROCKMAM, which waits for the Creator's authorization.
+    mission_recovery_enabled: bool = True
     # A FreeLLMAPI answer routinely takes longer than 5s; a shorter budget made the reserve useless.
     deus_chat_provider_timeout_seconds: float = Field(12.0, gt=0.0, le=20.0)
     # A ChatGPT-plan turn only counts once response.completed arrives (about 3s when healthy).

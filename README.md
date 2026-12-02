@@ -152,6 +152,20 @@ permitidas, ao escopo de ações e recursos, e à expiração da autorização.
    e fica no Chronicle (`agent_lesson_recorded`). As próximas Tasks do Universo recebem as 5 mais recentes
    no prompt. Queda de provider não vira lição.
 
+### Quando uma Missão falha: recuperação
+
+O worker entrega a Missão que falhou ao ROCKMAM, junto com o que cada passo produziu ou por que falhou e
+as lições dos Universos. O ROCKMAM propõe uma Missão de recuperação que reaproveita o que deu certo e muda
+o que falhou; a mesma guarda determinística decide se é viável.
+
+- **Viável:** o DEUS avisa na conversa de origem e a nova Missão fica `validated`, esperando a sua
+  autorização como qualquer Missão da Trinity. Nada começa sozinho.
+- **Não viável ou plano ilegível:** nada é preparado e o Chronicle registra `mission_recovery_not_viable`
+  ou `mission_recovery_failed`.
+- **Limites:** uma tentativa por Missão que falhou, só falhas das últimas 24 horas, e uma Missão de
+  recuperação que falhar não é recuperada de novo. Custa uma chamada ao modelo por Missão que falhou.
+- `MISSION_RECOVERY_ENABLED=false` desliga (também fica desligado com `TRINITY_ENABLED=false`).
+
 ### Bridge seguro com o PROTO
 
 O worker pode registrar a capability `proto` para enviar Missions apenas ao bridge autenticado `/creation/missions` do PROTO. A integração é habilitada somente quando `PROTO_BASE_URL` e `PROTO_CREATION_SHARED_SECRET` estão configurados; `PROTO_TIMEOUT_SECONDS` controla o timeout de transporte.
