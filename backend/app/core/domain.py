@@ -91,12 +91,3 @@ def require_creator(actor: Actor, action: str) -> None:
     if actor.role != "creator":
         raise AuthorizationDenied(f"Only Creator may {action}")
 
-
-def require_malkuth_authorized(status: str) -> None:
-    if status not in {MissionStatus.AUTHORIZED.value, MissionStatus.DISTRIBUTED.value, MissionStatus.EXECUTING.value}:
-        raise AuthorizationDenied("Malkuth cannot manifest an unauthorized mission")
-
-
-def request_total_destruction(actor: Actor) -> None:
-    require_creator(actor, "request total destruction")
-    raise AuthorizationDenied("Total destruction is disabled and has no public route")

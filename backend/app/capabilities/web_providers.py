@@ -15,10 +15,6 @@ class ProviderUnavailable(RuntimeError):
     """A provider cannot serve this request now; another eligible provider may be tried."""
 
 
-class NoWebProvider(LookupError):
-    """No configured provider can serve the requested logical web action."""
-
-
 @dataclass(frozen=True)
 class WebProviderMetadata:
     origin: str
@@ -73,19 +69,6 @@ def provider_eligible(
     if material:
         return metadata.production_enabled and metadata.certified
     return metadata.production_enabled or metadata.shadow_enabled
-
-
-def select_web_provider(
-    action: str,
-    providers: Sequence[WebProvider],
-    *,
-    preferred: list[str] | None = None,
-    material: bool = False,
-) -> WebProvider:
-    for provider in _provider_order(providers, preferred):
-        if provider_eligible(provider, action=action, material=material):
-            return provider
-    raise NoWebProvider(f"no eligible web provider for action: {action}")
 
 
 def web_provider_candidates(
@@ -161,44 +144,6 @@ class CallableWebProvider:
         return _bounded_payload(data, self.limits)
 
 
-class CrawleeProvider(CallableWebProvider):
-    """Optional local Crawlee adapter. The runner owns the library/process integration."""
-
-    def __init__(self, runner: ProviderRunner | None = None) -> None:
-        super().__init__(
-            name="crawlee",
-            actions=("crawl",),
-            runner=runner,
-            metadata=WebProviderMetadata(
-                origin="local:crawlee",
-                license="Apache-2.0",
-                security_review="approved",
-                supported_actions=frozenset({"crawl"}),
-                shadow_enabled=True,
-                production_enabled=True,
-            ),
-        )
-
-
-class Crawl4AIProvider(CallableWebProvider):
-    """Optional local Crawl4AI adapter for extraction/crawl; absent runner fails closed."""
-
-    def __init__(self, runner: ProviderRunner | None = None) -> None:
-        super().__init__(
-            name="crawl4ai",
-            actions=("crawl", "extract"),
-            runner=runner,
-            metadata=WebProviderMetadata(
-                origin="local:crawl4ai",
-                license="Apache-2.0",
-                security_review="approved",
-                supported_actions=frozenset({"crawl", "extract"}),
-                shadow_enabled=True,
-                production_enabled=True,
-            ),
-        )
-
-
 class RemoteContractWebProvider:
     """Configuration-gated remote provider behind the stable Creation web contract.
 
@@ -258,44 +203,4 @@ class RemoteContractWebProvider:
             raise ProviderUnavailable(f"{self.name} returned malformed JSON") from exc
         if not isinstance(data, dict):
             raise ProviderUnavailable(f"{self.name} returned a malformed response")
-        return data
-
-
-MCPCaller = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
-
-
-class MCPWebProvider:
-    """Certified MCP adapter contract; registry discovery alone never instantiates authority."""
-
-    def __init__(
-        self,
-        *,
-        name: str,
-        tool_name: str,
-        actions: Sequence[str],
-        caller: MCPCaller | None,
-        metadata: WebProviderMetadata,
-    ) -> None:
-        self.name = name
-        self.tool_name = tool_name
-        self.actions = frozenset(actions)
-        self._caller = caller
-        self.metadata = metadata
-
-    async def execute(self, intent: CapabilityIntent, context: CapabilityContext) -> dict[str, Any]:
-        if intent.action not in self.actions:
-            raise ProviderUnavailable(f"{self.name} does not support {intent.action}")
-        if self._caller is None:
-            raise ProviderUnavailable(f"{self.name} MCP transport is not configured")
-        data = await self._caller(
-            self.tool_name,
-            {
-                "action": intent.action,
-                "resource": intent.resource,
-                "arguments": intent.arguments,
-                "mission_id": context.mission_id,
-            },
-        )
-        if not isinstance(data, dict):
-            raise ProviderUnavailable(f"{self.name} returned a malformed MCP response")
         return data

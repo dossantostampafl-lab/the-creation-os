@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from pydantic.v1 import SecretStr
+from pydantic import SecretStr
 
 from app.inference.base_url import checked_base_url
 from app.inference.provider_common import positive_env, required_env

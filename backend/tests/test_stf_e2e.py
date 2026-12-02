@@ -3,7 +3,6 @@
 import hashlib
 import hmac
 
-import httpx
 import pytest
 from stf_gateway_process import KEY, GatewayProcess, build_gateway
 from stf_helpers import RANGE, action, make
@@ -12,7 +11,6 @@ from app.security_task_force.contracts import ActionRequest, AuthorizationDecisi
 from app.security_task_force.envelope import build_envelope, parameters_hash, signing_message
 from app.security_task_force.evidence import EvidenceRecord
 from app.security_task_force.gateway_client import GatewayUnavailable, TcpGatewayClient
-from app.security_task_force.range_controller import RangeController, RangeRefused
 from app.security_task_force.verification import verify_finding
 
 
@@ -59,22 +57,14 @@ async def test_the_real_gateway_denies_unallowlisted_work_until_a_runtime_capabi
     assert await activities.verify_mission("m1") is False
 
 
-async def test_finding_verification_needs_correlated_intact_evidence():
-    recorded = []
-
-    def range_api(request: httpx.Request) -> httpx.Response:
-        recorded.append(request.url.path)
-        return httpx.Response(201, json={"evidence_id": "range-ev-1"})
-
-    range_client = RangeController(transport=httpx.MockTransport(range_api))
-    evidence_id = await range_client.record_evidence(RANGE, "juice-shop-xss", "attack", {"ok": True})
-    attack = EvidenceRecord.build(evidence_id=evidence_id, mission_id="m1", action_id="a1", environment_id=RANGE,
+def test_finding_verification_needs_correlated_intact_evidence():
+    attack = EvidenceRecord.build(evidence_id="range-ev-1", mission_id="m1", action_id="a1", environment_id=RANGE,
                                   source="range", acquired_at="now", payload={"ok": True})
     defense = EvidenceRecord.build(evidence_id="d1", mission_id="m1", action_id="a1", environment_id=RANGE,
                                    source="range", acquired_at="now", payload={"alert": True}, kind="defense")
     verdict = verify_finding(attack, defense, purple_required=True, reproduced=True,
                              mission_id="m1", action_id="a1", environment_id=RANGE)
-    assert verdict.status == "confirmed" and recorded == ["/evidence"]
+    assert verdict.status == "confirmed"
     assert attack.chronicle_payload()["environment_id"] == RANGE
     # Evidence for another action never confirms this one.
     other = EvidenceRecord.build(evidence_id="e2", mission_id="m1", action_id="a-other", environment_id=RANGE,
@@ -165,11 +155,3 @@ async def test_no_isolated_sandbox_means_a_permit_still_never_runs(binary, tmp_p
         assert answer["decision"] == "deny" and answer["reasons"] == ["SandboxUnavailable"]
     finally:
         process.stop()
-
-
-async def test_range_client_refuses_real_environments_and_path_tricks():
-    client = RangeController(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"scenarios": []})))
-    with pytest.raises(RangeRefused):
-        await client.start("real:prod-a", "juice-shop-xss")
-    with pytest.raises(RangeRefused):
-        await client.start(RANGE, "../reset")

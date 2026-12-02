@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
-from jose import jwt
+import jwt
 
 ISSUER = "https://auth.openai.com"
 AUTHORIZE_URL = "https://auth.openai.com/api/accounts/authorize"
@@ -120,6 +120,18 @@ def _granted_scopes(tokens: dict[str, object]) -> set[str]:
     return {item for item in token_scope.split() if item}
 
 
+_AT_HASH_DIGESTS = {
+    f"{family}{bits}": getattr(hashlib, f"sha{bits}")
+    for family in ("RS", "PS", "ES")
+    for bits in (256, 384, 512)
+}
+
+
+def _at_hash(access_token: str, algorithm: str) -> str:
+    digest = _AT_HASH_DIGESTS[algorithm](access_token.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=").decode("ascii")
+
+
 def _validate_id_token(
     id_token: str, *, client_id: str, nonce: str, access_token: str
 ) -> dict[str, object]:
@@ -141,15 +153,20 @@ def _validate_id_token(
     )
     if key is None:
         raise RuntimeError("OpenAI ID token signing key was not found")
+    algorithm = str(header.get("alg") or "RS256")
+    if algorithm not in _AT_HASH_DIGESTS:
+        raise RuntimeError(f"OpenAI ID token uses an unsupported algorithm: {algorithm}")
     claims = jwt.decode(
         id_token,
-        key,
-        algorithms=[str(header.get("alg") or "RS256")],
+        jwt.PyJWK(key, algorithm).key,
+        algorithms=[algorithm],
         audience=client_id,
         issuer=ISSUER,
-        access_token=access_token,
-        options={"require_sub": True, "require_exp": True, "require_iat": True},
+        options={"require": ["sub", "exp", "iat"]},
     )
+    at_hash = claims.get("at_hash")
+    if at_hash is not None and at_hash != _at_hash(access_token, algorithm):
+        raise RuntimeError("OpenAI ID token was not issued with this access token")
     if claims.get("nonce") != nonce:
         raise RuntimeError("OpenAI ID token nonce did not match the authorization attempt")
     if not claims.get("sub"):

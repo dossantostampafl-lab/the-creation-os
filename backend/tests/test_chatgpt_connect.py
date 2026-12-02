@@ -4,10 +4,10 @@ import time
 from pathlib import Path
 
 import httpx
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwk, jwt
 
 from app.inference import chatgpt_connect
 from app.inference.chatgpt_connect import (
@@ -79,10 +79,7 @@ def _signed_id_token(monkeypatch, *, access_token: str) -> str:
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     ).decode()
-    public_pem = private_key.public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-    ).decode()
-    public_jwk = {**jwk.construct(public_pem, "RS256").to_dict(), "kid": "test-key"}
+    public_jwk = {**jwt.algorithms.RSAAlgorithm.to_jwk(private_key.public_key(), as_dict=True), "kid": "test-key"}
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"keys": [public_jwk]}))
     real_client = httpx.Client
     monkeypatch.setattr(
@@ -99,11 +96,11 @@ def _signed_id_token(monkeypatch, *, access_token: str) -> str:
             "nonce": "nonce-1",
             "iat": now,
             "exp": now + 600,
+            "at_hash": chatgpt_connect._at_hash(access_token, "RS256"),
         },
         private_pem,
         algorithm="RS256",
         headers={"kid": "test-key"},
-        access_token=access_token,
     )
 
 
@@ -121,7 +118,7 @@ def test_id_token_with_at_hash_is_validated_against_the_access_token(monkeypatch
 def test_id_token_bound_to_another_access_token_is_rejected(monkeypatch) -> None:
     id_token = _signed_id_token(monkeypatch, access_token="access-1")
 
-    with pytest.raises(jwt.JWTClaimsError):
+    with pytest.raises(RuntimeError, match="access token"):
         _validate_id_token(
             id_token, client_id="oaiapp_test", nonce="nonce-1", access_token="other-access"
         )

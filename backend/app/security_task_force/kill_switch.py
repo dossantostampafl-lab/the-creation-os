@@ -38,10 +38,6 @@ class KillSwitch:
         global_killed, missions = self._load()
         self._store(global_killed, missions | {mission_id})
 
-    def release_mission(self, mission_id: str) -> None:
-        global_killed, missions = self._load()
-        self._store(global_killed, missions - {mission_id})
-
     def dispatch_allowed(self, mission_id: str) -> bool:
         try:
             global_killed, missions = self._load()

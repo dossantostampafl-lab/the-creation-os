@@ -1,6 +1,6 @@
 [project]
 name = "the-creation-os"
-version = "0.1.0"
+version = "0.3.0"
 description = "THE CREATION OS v0.3 Living Core backend"
 requires-python = ">=3.12,<3.15"
 dependencies = [
@@ -9,20 +9,21 @@ dependencies = [
   "sqlalchemy[asyncio]>=2.0",
   "asyncpg>=0.27.0",
   "alembic>=1.11.0",
-  "python-jose[cryptography]>=3.1.0",
-  "passlib[bcrypt]>=1.7.0",
+  "pyjwt[crypto]>=2.10.0",
+  "bcrypt>=4.0.0",
   "python-dotenv>=1.0.0",
   "pydantic>=2.6.0",
+  "pydantic-settings>=2.4.0",
   "redis>=5.4.0",
   "httpx>=0.26.0",
   "loguru>=0.7.0",
   "psycopg[binary]>=3.2.0",
   "pgvector>=0.3.6",
   "temporalio>=1.9.0",
-  "opentelemetry-sdk==1.45.0",
-  "opentelemetry-exporter-otlp-proto-http==1.45.0",
-  "opentelemetry-instrumentation-fastapi==0.66b0",
-  "opentelemetry-instrumentation-httpx==0.66b0"
+  "opentelemetry-sdk==1.45.3",
+  "opentelemetry-exporter-otlp-proto-http==1.45.3",
+  "opentelemetry-instrumentation-fastapi==0.66b3",
+  "opentelemetry-instrumentation-httpx==0.66b3"
 ]
 
 [project.optional-dependencies]
@@ -37,7 +38,6 @@ dev = [
 ]
 
 [project.scripts]
-create-db = "app.db.initial:create_database"
 restore-creator = "app.admin.creator:main"
 rotate-creator-password = "app.admin.creator:rotate"
 connect-chatgpt = "app.inference.chatgpt_connect:main"

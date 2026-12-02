@@ -35,12 +35,6 @@ class MissionStatusStore:
             return None
         return entry["state"] if entry else None
 
-    def add_finding(self, mission_id: str, finding: dict[str, Any]) -> None:
-        data = self._state()
-        entry = data.setdefault(mission_id, {"state": "RUNNING", "findings": []})
-        entry["findings"].append(finding)
-        self._write(data)
-
     def findings(self, mission_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
         try:
             entry = self._state().get(mission_id)
