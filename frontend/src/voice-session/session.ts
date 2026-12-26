@@ -11,7 +11,7 @@ export type VoiceClientState =
   | "closed"
   | "error";
 
-function clientState(state: GatewayState): VoiceClientState {
+export function clientState(state: GatewayState): VoiceClientState {
   switch (state) {
     case "DISCONNECTED":
     case "CONNECTING":
