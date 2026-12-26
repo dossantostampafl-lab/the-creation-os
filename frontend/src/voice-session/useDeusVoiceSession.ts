@@ -7,7 +7,7 @@ import { bytesToBase64, MicrophonePcmCapture } from "./audio-capture";
 import { Pcm16AudioSink, StreamingAudioPlayer } from "./player";
 import type { VoiceServerEvent } from "./protocol";
 import { parseVoiceServerEvent } from "./protocol";
-import { VoiceSessionModel } from "./session";
+import { clientState, type VoiceClientState, VoiceSessionModel } from "./session";
 import { buildVoiceSessionUrl } from "./transport";
 import { VoiceActivityDetector } from "./vad";
 
@@ -53,31 +53,24 @@ function decodeBase64(encoded: string): Uint8Array {
   return bytes;
 }
 
+// The panel's names for the session model's states; the gateway's states are mapped once, in session.ts.
+const PANEL_STATUS: Record<VoiceClientState, RealtimeVoiceStatus> = {
+  connecting: "connecting",
+  armed: "ready",
+  listening: "listening",
+  committing: "committing",
+  thinking: "thinking",
+  speaking: "speaking",
+  reconnecting: "reconnecting",
+  closed: "disabled",
+  error: "error",
+};
+
 function statusFromEvent(event: VoiceServerEvent): RealtimeVoiceStatus | null {
   if (event.type === "error") return "error";
   if (event.type === "transcript_commit") return "committing";
   if (event.type !== "session_ready" && event.type !== "state" && event.type !== "barge_in") return null;
-  const state = event.state;
-  switch (state) {
-    case "DISCONNECTED":
-    case "CONNECTING":
-      return "connecting";
-    case "ARMED":
-      return "ready";
-    case "WAKE_DETECTED":
-    case "LISTENING":
-      return "listening";
-    case "COMMITTING":
-      return "committing";
-    case "THINKING":
-      return "thinking";
-    case "SPEAKING":
-      return "speaking";
-    case "RECOVERING":
-      return "reconnecting";
-    case "CLOSED":
-      return "disabled";
-  }
+  return PANEL_STATUS[clientState(event.state)];
 }
 
 export function useDeusVoiceSession(options: UseDeusVoiceSessionOptions): DeusVoiceSession {
