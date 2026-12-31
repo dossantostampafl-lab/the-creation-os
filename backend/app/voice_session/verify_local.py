@@ -45,7 +45,8 @@ async def main() -> None:
     recognition_cpu_ms = round((time.monotonic() - started) * 1000)
     if not audio or 'deus' not in final_text.lower() or final_text.lower().count('dois') != 2:
         raise RuntimeError('Local speech validation failed: ' + final_text)
-    print(json.dumps({'voice': 'pm_santa', 'sample_rate': 24000,
+    voice = settings.deus_google_tts_voice if settings.deus_voice_tts_provider == 'google' else 'pm_santa'
+    print(json.dumps({'voice': voice, 'sample_rate': 24000,
                       'audio_bytes': len(audio), 'models_loaded_ms': loaded_ms,
                       'synthesis_ms': synthesis_ms, 'recognition_cpu_ms': recognition_cpu_ms,
                       'synthetic_transcript': final_text,
