@@ -66,11 +66,12 @@ def install_vosk(root: Path, url: str, packaged_name: str, name: str) -> None:
 def main() -> None:
     root = Path(settings.deus_local_voice_models_dir)
     root.mkdir(parents=True, exist_ok=True)
-    download(KOKORO_BASE + 'kokoro-v1.0.onnx', root / 'kokoro-v1.0.onnx')
-    download(KOKORO_BASE + 'voices-v1.0.bin', root / 'voices-v1.0.bin')
+    if settings.deus_voice_tts_provider == 'kokoro':
+        download(KOKORO_BASE + 'kokoro-v1.0.onnx', root / 'kokoro-v1.0.onnx')
+        download(KOKORO_BASE + 'voices-v1.0.bin', root / 'voices-v1.0.bin')
     install_vosk(root, VOSK_URL, 'vosk-model-pt-fb-v0.1.1-20220516_2113', 'vosk-pt')
     install_vosk(root, VOSK_WAKE_URL, 'vosk-model-small-pt-0.3', 'vosk-wake-pt')
-    print('Local speech models prepared (Kokoro pm_santa / Vosk Portuguese).', flush=True)
+    print(f'Speech models prepared (TTS {settings.deus_voice_tts_provider} / Vosk Portuguese).', flush=True)
 
 
 if __name__ == '__main__':

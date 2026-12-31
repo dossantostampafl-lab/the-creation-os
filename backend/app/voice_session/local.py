@@ -1,14 +1,19 @@
-"""Offline Portuguese speech adapters for the existing voice-session protocol.
+"""Portuguese speech adapters for the existing voice-session protocol.
 
-Models are shared per API process; inference runs outside the event loop. There
-are no speech API credentials, network inference requests or paid fallbacks.
+Models are shared per API process; inference runs outside the event loop. Recognition is
+always local (Vosk). Synthesis is local Kokoro, or Google Cloud Text-to-Speech when
+DEUS_VOICE_TTS_PROVIDER=google (authenticated by the VM's service account, no stored key).
 """
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
 import re
 import threading
+import time
+import wave
 from array import array
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -53,19 +58,56 @@ async def _run_synthesis(work: Callable[[], bytes]) -> bytes:
         raise
 
 
+GOOGLE_TTS_URL = 'https://texttospeech.googleapis.com/v1/text:synthesize'
+# The metadata server by IP: containers on a bridge network may not resolve metadata.google.internal.
+GOOGLE_TOKEN_URL = 'http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token'
+_google_token: tuple[str, float] = ('', 0.0)
+
+
+def _google_access_token() -> str:
+    global _google_token
+    token, expires = _google_token
+    if time.monotonic() < expires:
+        return token
+    import httpx
+    response = httpx.get(GOOGLE_TOKEN_URL, headers={'Metadata-Flavor': 'Google'}, timeout=5)
+    response.raise_for_status()
+    data = response.json()
+    _google_token = (data['access_token'], time.monotonic() + data['expires_in'] - 60)
+    return _google_token[0]
+
+
+def google_synthesize(text: str) -> bytes:
+    """24 kHz PCM16 mono from Google Cloud Text-to-Speech, like Kokoro produces."""
+    import httpx
+    voice = settings.deus_google_tts_voice
+    response = httpx.post(GOOGLE_TTS_URL, timeout=30, headers={'Authorization': f'Bearer {_google_access_token()}'}, json={
+        'input': {'text': text},
+        'voice': {'languageCode': '-'.join(voice.split('-')[:2]), 'name': voice},
+        'audioConfig': {'audioEncoding': 'LINEAR16', 'sampleRateHertz': 24000},
+    })
+    response.raise_for_status()
+    with wave.open(io.BytesIO(base64.b64decode(response.json()['audioContent']))) as audio:
+        if audio.getframerate() != 24000 or audio.getnchannels() != 1 or audio.getsampwidth() != 2:
+            raise RuntimeError('Google voice must produce 24000 Hz mono PCM16')
+        return audio.readframes(audio.getnframes())
+
+
 class LocalSpeechEngine:
     def __init__(self, directory: str) -> None:
-        import onnxruntime as rt
-        from kokoro_onnx import Kokoro
         from vosk import Model, SetLogLevel
 
         root = Path(directory)
-        options = rt.SessionOptions()
-        options.intra_op_num_threads = settings.deus_local_voice_cpu_threads
-        options.inter_op_num_threads = 1
-        session = rt.InferenceSession(str(root / 'kokoro-v1.0.onnx'), sess_options=options,
-                                      providers=['CPUExecutionProvider'])
-        self.kokoro = Kokoro.from_session(session, str(root / 'voices-v1.0.bin'))
+        self.kokoro = None
+        if settings.deus_voice_tts_provider == 'kokoro':
+            import onnxruntime as rt
+            from kokoro_onnx import Kokoro
+            options = rt.SessionOptions()
+            options.intra_op_num_threads = settings.deus_local_voice_cpu_threads
+            options.inter_op_num_threads = 1
+            session = rt.InferenceSession(str(root / 'kokoro-v1.0.onnx'), sess_options=options,
+                                          providers=['CPUExecutionProvider'])
+            self.kokoro = Kokoro.from_session(session, str(root / 'voices-v1.0.bin'))
         SetLogLevel(-1)
         self.vosk = Model(str(root / 'vosk-pt'))
         self.wake_vosk = None
@@ -79,9 +121,13 @@ class LocalSpeechEngine:
 
     @traced("voice.tts")
     async def synthesize(self, text: str) -> bytes:
+        kokoro = self.kokoro
+        if kokoro is None:
+            return await _run_synthesis(lambda: google_synthesize(text))
+
         def run() -> bytes:
             import numpy as np
-            audio, rate = self.kokoro.create(text, voice='pm_santa', speed=1.0, lang='pt-br')
+            audio, rate = kokoro.create(text, voice='pm_santa', speed=1.0, lang='pt-br')
             if rate != 24000:
                 raise RuntimeError('Local voice must produce 24000 Hz PCM')
             return np.clip(audio * 32767, -32768, 32767).astype('<i2').tobytes()

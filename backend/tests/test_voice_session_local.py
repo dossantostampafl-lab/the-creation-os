@@ -418,3 +418,42 @@ def test_broken_wake_model_does_not_stop_the_engine(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, 'onnxruntime', fake_rt)
     engine = module.LocalSpeechEngine(str(tmp_path))
     assert engine.wake_vosk is None
+
+
+def test_google_synthesis_returns_24khz_pcm(monkeypatch):
+    import base64
+    import io
+    import wave
+
+    import httpx
+
+    module = local_module()
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(24000)
+        audio.writeframes(b'\x01\x02' * 10)
+    sent = {}
+
+    class Reply:
+        def __init__(self, data):
+            self.data = data
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.data
+
+    def post(url, json, headers, timeout):
+        sent.update(json=json, headers=headers)
+        return Reply({'audioContent': base64.b64encode(buffer.getvalue()).decode()})
+
+    monkeypatch.setattr(module, '_google_token', ('', 0.0))
+    monkeypatch.setattr(httpx, 'get', lambda *a, **k: Reply({'access_token': 'tok', 'expires_in': 3600}))
+    monkeypatch.setattr(httpx, 'post', post)
+    assert module.google_synthesize('Olá.') == b'\x01\x02' * 10
+    assert sent['headers']['Authorization'] == 'Bearer tok'
+    assert sent['json']['voice'] == {'languageCode': 'pt-BR', 'name': 'pt-BR-Chirp3-HD-Charon'}
+    assert sent['json']['audioConfig'] == {'audioEncoding': 'LINEAR16', 'sampleRateHertz': 24000}
