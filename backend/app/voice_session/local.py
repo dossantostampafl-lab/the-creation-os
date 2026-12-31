@@ -121,12 +121,13 @@ class LocalSpeechEngine:
 
     @traced("voice.tts")
     async def synthesize(self, text: str) -> bytes:
-        if self.kokoro is None:
+        kokoro = self.kokoro
+        if kokoro is None:
             return await _run_synthesis(lambda: google_synthesize(text))
 
         def run() -> bytes:
             import numpy as np
-            audio, rate = self.kokoro.create(text, voice='pm_santa', speed=1.0, lang='pt-br')
+            audio, rate = kokoro.create(text, voice='pm_santa', speed=1.0, lang='pt-br')
             if rate != 24000:
                 raise RuntimeError('Local voice must produce 24000 Hz PCM')
             return np.clip(audio * 32767, -32768, 32767).astype('<i2').tobytes()
